@@ -1,7 +1,30 @@
-*.bak
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
 *.db
+*.bak
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Secrets
 .env
+
+# Logs and generated audio
 *.log
 *.mp3
+
+# Local models and caches
+.cache/
+.pytest_cache/
+.mypy_cache/
+models/
+.ollama/
+*.gguf
+*.ggml
+*.bin
+*.safetensors
+*.onnx
