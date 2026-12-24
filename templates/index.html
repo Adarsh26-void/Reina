@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Reina</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+  body { background: #0d0f14; color: #f1f5f9; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .top { display: flex; flex-direction: column; align-items: center; padding: 18px 12px 10px; background: #131620; border-bottom: 1px solid #222738; }
+  .avatar-wrap { width: 112px; height: 112px; border-radius: 50%; padding: 4px; background: #2d3448; transition: 0.25s; }
+  .avatar-wrap.thinking { background: #f59e0b; box-shadow: 0 0 18px rgba(245,158,11,0.5); }
+  .avatar-wrap.speaking { background: #38bdf8; box-shadow: 0 0 22px rgba(56,189,248,0.65); }
+  .avatar-wrap img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: top; }
+  .name { font-size: 16px; font-weight: 700; margin-top: 8px; }
+  .status { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+  #chat { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.4; }
+  .user { align-self: flex-end; background: #2563eb; color: #fff; border-bottom-right-radius: 4px; }
+  .bot { align-self: flex-start; background: #1e2433; color: #e2e8f0; border-bottom-left-radius: 4px; }
+  .bar { display: flex; gap: 8px; padding: 10px; background: #131620; border-top: 1px solid #222738; align-items: center; }
+  input { flex: 1; background: #1e2433; border: 1px solid #2e364f; color: #fff; padding: 11px 14px; border-radius: 22px; font-size: 14px; outline: none; }
+  button { border: none; border-radius: 50%; width: 42px; height: 42px; background: #2563eb; color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+  button.mute { background: #2e364f; }
+  button.mute.off { background: #dc2626; }
+  button.mic { background: #0f766e; }
+</style>
+<link rel="manifest" href="/static/manifest.json">
+<meta name="theme-color" content="#0d0f14">
+</head>
+<body>
+  <div class="top">
+    <div class="avatar-wrap" id="ring"><img src="/static/reina.png" alt="Reina"></div>
+    <div class="name">Reina</div>
+    <div class="status" id="status">Online • Offline Local</div>
+  </div>
+  <div id="chat"></div>
+  <div class="bar">
+    <button class="mute" id="muteBtn" onclick="toggleMute()">🔊</button>
+    <button class="mic" onclick="startMic()">🎤</button>
+    <input id="inp" placeholder="Say something..." onkeydown="if(event.key==='Enter')send()">
+    <button onclick="send()">➤</button>
+  </div>
+<script>
+  let muted = false;
+  const chat = document.getElementById("chat");
+  const ring = document.getElementById("ring");
+  const statusEl = document.getElementById("status");
+  const inp = document.getElementById("inp");
+  const player = new Audio();
+
+  function add(text, cls) {
+    const d = document.createElement("div");
+    d.className = "msg " + cls;
+    d.textContent = text;
+    chat.appendChild(d);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    const b = document.getElementById("muteBtn");
+    b.textContent = muted ? "🔇" : "🔊";
+    b.classList.toggle("off", muted);
+    if (muted) player.pause();
+  }
+
+  function startMic() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { alert("Use Chrome for mic input"); return; }
+    const rec = new SR();
+    rec.lang = "en-IN";
+    statusEl.textContent = "Listening...";
+    rec.onresult = (e) => { inp.value = e.results[0][0].transcript; send(); };
+    rec.onerror = () => { statusEl.textContent = "Online • Offline Local"; };
+    rec.start();
+  }
+
+  async function send() {
+    const text = inp.value.trim();
+    if (!text) return;
+    inp.value = "";
+    add(text, "user");
+    ring.className = "avatar-wrap thinking";
+    statusEl.textContent = "Thinking...";
+    try {
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({msg: text, muted})
+      });
+      const data = await res.json();
+      add(data.reply, "bot");
+      if (data.audio && !muted) {
+        ring.className = "avatar-wrap speaking";
+        statusEl.textContent = "Speaking...";
+        player.src = "/audio?t=" + Date.now();
+        player.onended = () => { ring.className = "avatar-wrap"; statusEl.textContent = "Online • Offline Local"; };
+        player.play().catch(() => { ring.className = "avatar-wrap"; statusEl.textContent = "Online • Offline Local"; });
+      } else {
+        ring.className = "avatar-wrap";
+        statusEl.textContent = "Online • Offline Local";
+      }
+    } catch {
+      ring.className = "avatar-wrap";
+      statusEl.textContent = "Ollama offline?";
+    }
+  }
+</script>
+</body>
+</html>
+

@@ -11,7 +11,16 @@ Offline AI companion on Android (Termux) using Flask + Ollama (qwen2.5:3b).
 - Model: qwen2.5:3b
 
 ## Quick Start
+```bash
 pip install flask
 ollama pull qwen2.5:3b
 ollama serve > /dev/null 2>&1 &
 python app.py
+```
+Then open http://localhost:5000 on your phone.
+
+## Terminal Voice Mode (optional)
+```bash
+pip install edge-tts
+python reina.py
+```
