@@ -1,4 +1,6 @@
-from flask import Flask, request, jsonify, render_template_string
+import os
+import reina_tools
+from flask import Flask, request, jsonify, render_template_string, render_template
 import urllib.request
 import json
 
@@ -65,7 +67,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </header>
 <div id="stage">
   <div id="thought">...</div>
-  <div class="avatar-wrap" id="avatar"><div class="face" id="face">(•_•)</div><div class="mood-label" id="mood">idle</div></div>
+  <iframe id="reinaFrame" src="/reina?embed=1&v=10" style="width:100%;height:340px;border:none;border-radius:16px;background:#111;margin-bottom:8px;"></iframe>
 </div>
 <div id="chat"><div class="msg reina">Yo, Adarsh. Kya scene hai?</div></div>
 <form id="chatForm">
@@ -102,6 +104,13 @@ async function sendToReina(text, ev="chat") {
     const d = await r.json();
     if (d.reply) {
       addMsg("reina", d.reply);
+      const rf = document.getElementById("reinaFrame");
+      if (rf && rf.contentWindow && rf.contentWindow.speak) {
+        const mood = ev === "mute" ? "angry" : (d.mood || "neutral");
+        const act = d.action || "idle";
+        rf.contentWindow.speak(d.reply, mood, act);
+        if (act !== "idle") setTimeout(() => rf.contentWindow.setAction && rf.contentWindow.setAction("idle"), 3500);
+      }
       if (ev === "mute") { setMood("angry", "(ಠ_ಠ)", "he really just muted me..."); showToast("unmute me."); }
       else if (ev === "unmute") { setMood("blush", "(〃•_•〃)", "f-finally..."); setTimeout(() => setMood("", "(•_•)", ""), 4000); }
       else { setMood("", "(¬‿¬)", ""); }
@@ -142,17 +151,70 @@ def chat():
     history.append({"role": "user", "content": user_msg})
     if len(history) > 13:
         del history[1:3]
+    msgs = list(history)
+    if msgs and msgs[0].get("role") == "system":
+        msgs[0] = {
+            "role": "system",
+            "content": msgs[0]["content"] + "\n" + reina_tools.SYSTEM_TOOLS_PROMPT + "\nAlways end your reply with a single hidden tag in the exact format [mood|action] where mood is one of: happy, angry, sad, neutral, and action is one of: idle, wave, sit. Pick them naturally based on the situation."
+        }
+    else:
+        msgs.insert(0, {"role": "system", "content": reina_tools.SYSTEM_TOOLS_PROMPT + "\nAlways end your reply with a single hidden tag in the exact format [mood|action] where mood is one of: happy, angry, sad, neutral, and action is one of: idle, wave, sit. Pick them naturally based on the situation."})
     payload = json.dumps({
         "model": MODEL,
-        "messages": history,
+        "messages": msgs,
         "stream": False,
-        "options": {"temperature": 0.8, "num_predict": 80}
+        "options": {"temperature": 0.8, "num_predict": 150}
     }).encode("utf-8")
     req = urllib.request.Request(OLLAMA_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=60) as resp:
         reply = json.loads(resp.read().decode("utf-8"))["message"]["content"].strip()
+    executed, reply, tool_result = reina_tools.parse_and_run_tool(reply)
+    if executed:
+        print("[MCP ACTION]", tool_result)
     history.append({"role": "assistant", "content": reply})
-    return jsonify({"reply": reply})
+    import re as _re
+    mood, action = "neutral", "idle"
+    _m = _re.search(r"\[(happy|angry|sad|neutral)\|(idle|wave|sit)\]", reply, _re.I)
+    if _m:
+        mood, action = _m.group(1).lower(), _m.group(2).lower()
+        reply = reply[:_m.start()].strip() + reply[_m.end():].strip()
+    return jsonify({"reply": reply, "mood": mood, "action": action})
+
+
+SARVAM_API_KEY = os.environ.get("SARVAM_API_KEY", "YOUR_SARVAM_API_KEY")
+
+@app.route("/reina")
+def reina_view():
+    return render_template("vrm_preview.html")
+
+@app.route("/tts", methods=["POST"])
+def tts():
+    data = request.get_json() or {}
+    text = data.get("text", "").strip()
+    if not text:
+        return jsonify({"error": "No text provided"}), 400
+    payload = json.dumps({
+        "inputs": [text],
+        "target_language_code": "hi-IN",
+        "speaker": "anushka",
+        "model": "bulbul:v2"
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.sarvam.ai/text-to-speech",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "api-subscription-key": SARVAM_API_KEY
+        },
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+        audio_b64 = out["audios"][0]
+        return jsonify({"audio_b64": audio_b64})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=False)
